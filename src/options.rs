@@ -11,9 +11,13 @@ use crate::search::{find_algorithm, list_algorithms, SearchAlgorithm};
 const DIRECTORY_WALK_HELP: &str = concat!(
     "Directory arguments are searched recursively.\n",
     "Dotfiles, dot-directories, and symlinks encountered during the walk are\n",
-    "skipped; a symlink named directly on the command line is still followed.",
+    "skipped (pass --hidden to search dotfiles and dot-directories); a symlink\n",
+    "named directly on the command line is still followed.",
 );
 
+/// A clap flag struct: one boolean per independent flag, which is the shape
+/// `clap`'s derive expects, so the lint's state-machine advice does not apply.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Parser, Debug)]
 #[command(
     name = "greep",
@@ -36,6 +40,10 @@ pub struct Args {
 
     #[arg(short, long)]
     pub filelist: Option<PathBuf>,
+
+    /// Also search hidden files and directories (names starting with a dot)
+    #[arg(long)]
+    pub hidden: bool,
 
     #[arg(value_name = "STRING", required_unless_present = "list")]
     pub search_word: Option<String>,
@@ -68,6 +76,9 @@ pub struct ResolvedArgs {
     /// The paths to search, as given. Directories are not yet expanded: the walk
     /// runs alongside the search, so that it is not a serial prelude to it.
     pub paths: Vec<PathBuf>,
+    /// Whether the directory walk searches dotfiles and dot-directories
+    /// (`--hidden`) instead of skipping them.
+    pub hidden: bool,
     /// The manifest given with `-f`, if any, and the comment lines it skipped,
     /// for `-v` to report. One field, so comments cannot exist without a
     /// manifest to name.
@@ -116,6 +127,7 @@ pub fn resolve(args: Args) -> Result<ResolvedArgs, AppError> {
         algorithm,
         search_word,
         paths,
+        hidden: args.hidden,
         filelist,
     })
 }
@@ -132,9 +144,24 @@ mod tests {
             algorithm: "bf".to_string(),
             list: false,
             filelist: None,
+            hidden: false,
             search_word: Some("word".to_string()),
             files: vec![],
         }
+    }
+
+    /// #25: the flag is spelled `--hidden` on the command line, and reaches
+    /// `ResolvedArgs` unchanged. No short flag is defined, so a stray `-H`
+    /// stays a clap error rather than silently meaning something else.
+    #[test]
+    fn hidden_flag_is_parsed_and_carried_into_resolved_args() {
+        let args = Args::try_parse_from(["greep", "--hidden", "word", "file"]).unwrap();
+        assert!(args.hidden);
+        assert!(resolve(args).unwrap().hidden);
+
+        let default = Args::try_parse_from(["greep", "word", "file"]).unwrap();
+        assert!(!default.hidden);
+        assert!(!resolve(default).unwrap().hidden);
     }
 
     #[test]

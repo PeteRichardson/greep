@@ -132,6 +132,7 @@ Usage: greep [OPTIONS] [STRING] [FILES]...
 |------|-------------|
 | `-a`, `--algorithm <ALGORITHM>` | Search algorithm code. One algorithm is used for the whole run. [default: `bf`] |
 | `-f`, `--filelist <FILELIST>` | Read the file list from a file, one path per line. `#` comments and blank lines are skipped, a leading `~` expands, and each file is searched once — see [Search a list of files from a manifest](#search-a-list-of-files-from-a-manifest). Cannot be combined with positional `FILES`. |
+| `--hidden` | Also search hidden files and directories (names beginning with `.`) encountered during a directory walk. Without it, dotfiles and dot-directories are skipped. |
 | `-l`, `--list` | Print the available algorithm codes and exit. |
 | `-t`, `--timing` | Print per-file `#TIMING` lines to stderr, then `#COMMAND` and `#TIMING_SUMMARY`. Independent of `-v`. |
 | `-v`, `--verbose` | Print progress to stderr as files are processed. Independent of `-t`. |
@@ -192,7 +193,9 @@ greep needle .
 ```
 
 Directories are recursed automatically. Dotfiles and dot-directories are skipped,
-so a `.secret.txt` alongside `notes.txt` is not searched. An entry the walk cannot
+so a `.secret.txt` alongside `notes.txt` is not searched. Pass `--hidden` to
+search dotfiles and dot-directories as well; a hidden path named directly on the
+command line (or in a manifest) is searched either way. An entry the walk cannot
 read is reported as an error (exit status `2`), never skipped silently.
 
 ### Read from stdin
@@ -378,7 +381,6 @@ These are current, verified behaviors rather than hypotheticals. Each links to i
 - **An empty search string is an error, not a wildcard.** `grep ""` matches every line; `greep ""` exits `2` with `error: search string must not be empty`. Rejecting it was chosen over silently matching nothing, which is what it used to do.
 - **Binary detection has a bounded window and no override.** Only the first 8 KiB of a file is inspected for a NUL byte, so a file that turns binary later is treated as text. There is also no `grep -a`/`--text` equivalent to force a binary file to print its matching lines.
 - **A search string containing a newline never matches.** Search is line-scoped and no line contains a newline, so both algorithms agree on this and exit `1`.
-- **Hidden files are always skipped** ([#25](https://github.com/PeteRichardson/greep/issues/25)). Dotfiles and dot-directories are excluded from directory walks, with no opt-out flag.
 - **Symlinks and special files inside a directory are skipped silently** ([#24](https://github.com/PeteRichardson/greep/issues/24)). This matches `grep -r`'s default. Special files are sockets, FIFOs and device nodes. Note the asymmetry: a symlink passed *explicitly* as an argument **is** followed — only the directory walk skips them.
 - **A `-f` manifest must be valid UTF-8** ([#39](https://github.com/PeteRichardson/greep/issues/39)). Paths given as arguments or found by the directory walk keep their exact bytes, so non-UTF-8 filenames work. A manifest is read line-by-line as text, so a non-UTF-8 path *inside* one fails the whole read with "stream did not contain valid UTF-8". This is a loud error rather than the silent mangling it replaced.
 - **No CI** ([#32](https://github.com/PeteRichardson/greep/issues/32)). The test suite is not run automatically on push.

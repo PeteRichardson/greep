@@ -187,6 +187,78 @@ fn directory_argument_expands_and_skips_dotfiles() {
         .stdout(predicates::str::contains(".hidden.txt").not());
 }
 
+/// #25: the same tree, searched with and without `--hidden`. Without the flag
+/// the dotfile and the dot-directory are skipped; with it both are searched,
+/// including the dotfile nested inside the dot-directory.
+#[test]
+fn hidden_flag_searches_dotfiles_and_dotdirs() {
+    let dir = fixture();
+    fs::write(dir.path().join("visible.txt"), "needle here\n").unwrap();
+    fs::write(dir.path().join(".hidden.txt"), "needle hidden\n").unwrap();
+    fs::create_dir(dir.path().join(".hiddendir")).unwrap();
+    fs::write(
+        dir.path().join(".hiddendir").join("inside.txt"),
+        "needle inside\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join(".hiddendir").join(".nested.txt"),
+        "needle nested\n",
+    )
+    .unwrap();
+    let root = dir.path().to_str().unwrap();
+
+    greep()
+        .args(["needle", root])
+        .assert()
+        .code(0)
+        .stdout(predicates::str::contains("visible.txt"))
+        .stdout(predicates::str::contains(".hidden.txt").not())
+        .stdout(predicates::str::contains("inside.txt").not());
+
+    greep()
+        .args(["--hidden", "needle", root])
+        .assert()
+        .code(0)
+        .stdout(predicates::str::contains("visible.txt"))
+        .stdout(predicates::str::contains(".hidden.txt"))
+        .stdout(predicates::str::contains("inside.txt"))
+        .stdout(predicates::str::contains(".nested.txt"));
+}
+
+/// `--hidden` does not weaken the search-each-file-once rule (#54): a dotfile
+/// both found by the walk and named again as an argument is searched once.
+#[test]
+fn hidden_flag_keeps_one_result_for_a_dotfile_found_and_named() {
+    let dir = fixture();
+    fs::write(dir.path().join(".hidden.txt"), "needle here\n").unwrap();
+
+    let out = greep()
+        .current_dir(dir.path())
+        .args(["--hidden", "needle", ".", ".hidden.txt"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let stdout = String::from_utf8(out).unwrap();
+    assert_eq!(
+        stdout.matches("needle here").count(),
+        1,
+        "expected one result, got:\n{stdout}"
+    );
+}
+
+#[test]
+fn help_documents_the_hidden_flag() {
+    greep()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("--hidden"))
+        .stdout(predicates::str::contains("Also search hidden"));
+}
+
 #[test]
 fn timing_summary_on_all_failed_files_is_zeroed_not_crashed() {
     let dir = fixture();
