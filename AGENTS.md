@@ -16,7 +16,7 @@ cargo test               # runs unit + integration tests
 To run from a source checkout without installing:
 
 ```
-cargo run -- [-v] [-t] [-a ALGORITHM] [-f FILELIST] STRING [FILES...]
+cargo run -- [-v] [-t] [-a ALGORITHM] [-f FILELIST] [--hidden] STRING [FILES...]
 cargo run -- -l
 ```
 
@@ -38,9 +38,10 @@ When a change alters observable behavior, update the README, not this file.
   positional vs. default stdin). Directories are not expanded here.
 - `src/filelist.rs` — `read_filelist` (parses a manifest; reports skipped
   comment lines, keeps repeats), `walk` (lazy depth-first directory walk,
-  skipping dotfiles/dotdirs; anything it cannot read is a `WalkItem::Error`
-  in sequence). `walk` is where every path source meets, so it is the one place
-  that drops a file already yielded, keyed on its canonical path.
+  skipping dotfiles/dotdirs unless `--hidden`; anything it cannot read is a
+  `WalkItem::Error` in sequence). `walk` is where every path source meets, so
+  it is the one place that drops a file already yielded, keyed on its canonical
+  path.
 - `src/loader.rs` — `load()`: reads files under 1GB into memory, memory-maps
   files at or above 1GB via `memmap2`.
 - `src/search/` — `SearchAlgorithm` trait + registry (`find_algorithm`,

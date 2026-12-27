@@ -115,6 +115,7 @@ fn run() -> i32 {
         algorithm,
         search_word,
         paths,
+        hidden,
         ..
     } = resolved;
 
@@ -132,7 +133,7 @@ fn run() -> i32 {
     let mut totals = RunTotals::default();
 
     let mut file_index = 0;
-    let jobs = filelist::walk(paths).inspect(|item| {
+    let jobs = filelist::walk(paths, hidden).inspect(|item| {
         if let (true, WalkItem::File(filename)) = (verbose, item) {
             eprintln!("# Processing file {file_index}: {}", filename.display());
             file_index += 1;

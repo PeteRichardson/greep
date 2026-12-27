@@ -158,11 +158,15 @@ fn classify_type(path: PathBuf, file_type: io::Result<fs::FileType>) -> Step {
 
 /// Decides what to do with one entry read from `dir`.
 ///
+/// A name starting with a dot is skipped unless `hidden` is set (`--hidden`,
+/// #25). The flag is passed in rather than read from a global so the skip and
+/// its opt-out are decided in one place per entry.
+///
 /// An entry that cannot be read at all is reported against `dir`, since there
 /// is no name to report it against. On macOS and Linux, std's `ReadDir` ends
 /// after such an error, so a broken directory costs one error, not an endless
 /// stream of them. std does not document this, so it holds only in practice.
-fn classify_entry(dir: &Path, entry: io::Result<fs::DirEntry>) -> Step {
+fn classify_entry(dir: &Path, entry: io::Result<fs::DirEntry>, hidden: bool) -> Step {
     let entry = match entry {
         Ok(entry) => entry,
         Err(e) => {
@@ -175,7 +179,7 @@ fn classify_entry(dir: &Path, entry: io::Result<fs::DirEntry>) -> Step {
     // Tested on the raw bytes rather than through `to_string_lossy`, so a name
     // that is not valid UTF-8 is classified on what it actually starts with
     // instead of on a decoded copy of itself.
-    if entry.file_name().as_encoded_bytes().starts_with(b".") {
+    if !hidden && entry.file_name().as_encoded_bytes().starts_with(b".") {
         return Step::Skip;
     }
     classify_type(entry.path(), entry.file_type())
@@ -194,11 +198,17 @@ fn classify_entry(dir: &Path, entry: io::Result<fs::DirEntry>) -> Step {
 /// one place where every source of paths meets — manifest lines, positional
 /// arguments, and the contents of directories — so a duplicate from any of them,
 /// or across them, is caught here.
-pub fn walk(paths: Vec<PathBuf>) -> Walk {
+///
+/// `hidden` is `--hidden` (#25): when set, dotfiles and dot-directories found
+/// while walking a directory are yielded instead of skipped. A hidden path
+/// named directly in `paths` is yielded either way — the flag only governs
+/// what the walk discovers, not what the user asked for by name.
+pub fn walk(paths: Vec<PathBuf>, hidden: bool) -> Walk {
     Walk {
         args: paths.into_iter(),
         open_dirs: Vec::new(),
         seen: HashSet::new(),
+        hidden,
     }
 }
 
@@ -210,6 +220,8 @@ pub struct Walk {
     open_dirs: Vec<(PathBuf, fs::ReadDir)>,
     /// The canonical path of every file yielded so far.
     seen: HashSet<PathBuf>,
+    /// `--hidden`: whether dot-prefixed entries are yielded rather than skipped.
+    hidden: bool,
 }
 
 impl Walk {
@@ -254,7 +266,7 @@ impl Iterator for Walk {
                     self.open_dirs.pop();
                     continue;
                 };
-                match classify_entry(dir, entry) {
+                match classify_entry(dir, entry, self.hidden) {
                     Step::Descend(child) => {
                         if let Some(err) = self.enter(&child) {
                             return Some(err);
@@ -465,9 +477,15 @@ mod tests {
     /// Runs a whole walk and splits it into its files and its errors, which is
     /// the shape most of these tests want to assert on.
     fn expand_paths(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<String>) {
+        expand_paths_with(paths, false)
+    }
+
+    /// [`expand_paths`] with `--hidden` passed through, for the tests that
+    /// exercise the dotfile opt-out (#25).
+    fn expand_paths_with(paths: Vec<PathBuf>, hidden: bool) -> (Vec<PathBuf>, Vec<String>) {
         let mut files = Vec::new();
         let mut errors = Vec::new();
-        for item in walk(paths) {
+        for item in walk(paths, hidden) {
             match item {
                 WalkItem::File(f) => files.push(f),
                 WalkItem::Error(e) => errors.push(e),
@@ -487,7 +505,8 @@ mod tests {
         let first = dir.join("z-first.txt");
         let last = dir.join("a-last.txt");
 
-        let items: Vec<_> = walk(vec![first.clone(), dir.join("middle"), last.clone()]).collect();
+        let items: Vec<_> =
+            walk(vec![first.clone(), dir.join("middle"), last.clone()], false).collect();
         assert_eq!(
             items,
             vec![
@@ -654,6 +673,78 @@ mod tests {
         assert_eq!(result, expected);
     }
 
+    /// The #25 fixture: visible files beside a dotfile, a dot-directory, and
+    /// dotfiles nested inside the dot-directory, so the flag has to reach every
+    /// level of the walk and not just the top one.
+    fn dotfile_fixture() -> tempfile::TempDir {
+        let tmp = fixture();
+        let dir = tmp.path();
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::create_dir_all(dir.join(".hiddendir").join(".deeper")).unwrap();
+        fs::write(dir.join("a.txt"), b"a").unwrap();
+        fs::write(dir.join(".hidden"), b"h").unwrap();
+        fs::write(dir.join("sub").join("b.txt"), b"b").unwrap();
+        fs::write(dir.join(".hiddendir").join("c.txt"), b"c").unwrap();
+        fs::write(dir.join(".hiddendir").join(".nested"), b"n").unwrap();
+        fs::write(dir.join(".hiddendir").join(".deeper").join("d.txt"), b"d").unwrap();
+        tmp
+    }
+
+    /// #25: `--hidden` lifts the dotfile skip for the whole walk — dotfiles,
+    /// dot-directories, and dotfiles inside them all come out.
+    #[test]
+    fn walk_with_hidden_yields_dotfiles_and_dotdirs() {
+        let tmp = dotfile_fixture();
+        let dir = tmp.path();
+
+        let (mut result, errors) = expand_paths_with(vec![dir.to_path_buf()], true);
+        assert!(errors.is_empty(), "no walk errors expected");
+        result.sort();
+
+        let mut expected = vec![
+            dir.join("a.txt"),
+            dir.join(".hidden"),
+            dir.join("sub").join("b.txt"),
+            dir.join(".hiddendir").join("c.txt"),
+            dir.join(".hiddendir").join(".nested"),
+            dir.join(".hiddendir").join(".deeper").join("d.txt"),
+        ];
+        expected.sort();
+
+        assert_eq!(result, expected);
+    }
+
+    /// The same tree without the flag yields only the visible files, so the
+    /// flag is the one thing that decides the outcome.
+    #[test]
+    fn walk_without_hidden_yields_only_visible_files_from_the_same_tree() {
+        let tmp = dotfile_fixture();
+        let dir = tmp.path();
+
+        let (mut result, errors) = expand_paths(vec![dir.to_path_buf()]);
+        assert!(errors.is_empty(), "no walk errors expected");
+        result.sort();
+
+        let mut expected = vec![dir.join("a.txt"), dir.join("sub").join("b.txt")];
+        expected.sort();
+
+        assert_eq!(result, expected);
+    }
+
+    /// A dotfile named directly is searched with or without `--hidden`: the
+    /// flag governs what the walk discovers, not what the user asked for by
+    /// name.
+    #[test]
+    fn walk_yields_an_explicitly_named_dotfile_without_the_flag() {
+        let tmp = dotfile_fixture();
+        let dir = tmp.path();
+        let named = dir.join(".hidden");
+
+        let (files, errors) = expand_paths(vec![named.clone()]);
+        assert!(errors.is_empty(), "no walk errors expected");
+        assert_eq!(files, vec![named]);
+    }
+
     /// Symlinks and special files are skipped on purpose (#24), as `grep -r`
     /// does. Only an *error* reading an entry is reported; these are not errors.
     #[cfg(unix)]
@@ -696,7 +787,11 @@ mod tests {
     /// no test can arrange, so the error is handed in directly.
     #[test]
     fn an_entry_that_cannot_be_read_is_reported_not_skipped() {
-        let step = classify_entry(Path::new("some/dir"), Err(io::Error::other("disk on fire")));
+        let step = classify_entry(
+            Path::new("some/dir"),
+            Err(io::Error::other("disk on fire")),
+            false,
+        );
         let Step::Yield(WalkItem::Error(msg)) = step else {
             panic!("expected a reported error, got {step:?}");
         };
