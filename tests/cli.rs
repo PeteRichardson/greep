@@ -193,6 +193,9 @@ fn directory_argument_expands_and_skips_dotfiles() {
 #[test]
 fn hidden_flag_searches_dotfiles_and_dotdirs() {
     let dir = fixture();
+    let git = dir.path().join(".git");
+    fs::create_dir(&git).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/needle-branch\n").unwrap();
     fs::write(dir.path().join("visible.txt"), "needle here\n").unwrap();
     fs::write(dir.path().join(".hidden.txt"), "needle hidden\n").unwrap();
     fs::create_dir(dir.path().join(".hiddendir")).unwrap();
@@ -214,6 +217,7 @@ fn hidden_flag_searches_dotfiles_and_dotdirs() {
         .code(0)
         .stdout(predicates::str::contains("visible.txt"))
         .stdout(predicates::str::contains(".hidden.txt").not())
+        .stdout(predicates::str::contains("needle-branch").not())
         .stdout(predicates::str::contains("inside.txt").not());
 
     greep()
@@ -222,6 +226,7 @@ fn hidden_flag_searches_dotfiles_and_dotdirs() {
         .code(0)
         .stdout(predicates::str::contains("visible.txt"))
         .stdout(predicates::str::contains(".hidden.txt"))
+        .stdout(predicates::str::contains("needle-branch"))
         .stdout(predicates::str::contains("inside.txt"))
         .stdout(predicates::str::contains(".nested.txt"));
 }

@@ -194,9 +194,10 @@ greep needle .
 
 Directories are recursed automatically. Dotfiles and dot-directories are skipped,
 so a `.secret.txt` alongside `notes.txt` is not searched. Pass `--hidden` to
-search dotfiles and dot-directories as well; a hidden path named directly on the
-command line (or in a manifest) is searched either way. An entry the walk cannot
-read is reported as an error (exit status `2`), never skipped silently.
+search dotfiles and dot-directories, including `.git` in a Git checkout.
+A hidden path named directly on the command line (or in a manifest) is searched
+either way. An entry the walk cannot read is reported as an error (exit status
+`2`), never skipped silently.
 
 ### Read from stdin
 
