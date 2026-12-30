@@ -162,6 +162,9 @@ mod tests {
         let default = Args::try_parse_from(["greep", "word", "file"]).unwrap();
         assert!(!default.hidden);
         assert!(!resolve(default).unwrap().hidden);
+
+        let err = Args::try_parse_from(["greep", "-H", "word", "file"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
     }
 
     #[test]
