@@ -18,8 +18,8 @@ It is deliberately not a grep replacement. There are no regular expressions, no 
 </p>
 
 <!-- 🖊 TODO: The license badge is the only one backed by anything today. A CI
-     badge becomes possible once issue #32 lands a workflow, and a release badge
-     once there is a published release. -->
+     badge is possible now that .github/workflows/ci.yml exists, and a release
+     badge once there is a published release. -->
 
 ---
 
@@ -348,7 +348,8 @@ exit=2
 ```mermaid
 flowchart TD
     A["main.rs — orchestration, output, exit status"] --> B["options.rs — clap Args, resolve()"]
-    B --> C["filelist.rs — read_filelist, expand_paths"]
+    B --> C["filelist.rs — read_filelist, walk"]
+    A --> C
     A --> D["loader.rs — read vs mmap"]
     A --> E["search/mod.rs — SearchAlgorithm trait + registry"]
     E --> F["brute_force.rs — Bf"]
@@ -384,7 +385,6 @@ These are current, verified behaviors rather than hypotheticals. Each links to i
 - **A search string containing a newline never matches.** Search is line-scoped and no line contains a newline, so both algorithms agree on this and exit `1`.
 - **Symlinks and special files inside a directory are skipped silently** ([#24](https://github.com/PeteRichardson/greep/issues/24)). This matches `grep -r`'s default. Special files are sockets, FIFOs and device nodes. Note the asymmetry: a symlink passed *explicitly* as an argument **is** followed — only the directory walk skips them.
 - **A `-f` manifest must be valid UTF-8** ([#39](https://github.com/PeteRichardson/greep/issues/39)). Paths given as arguments or found by the directory walk keep their exact bytes, so non-UTF-8 filenames work. A manifest is read line-by-line as text, so a non-UTF-8 path *inside* one fails the whole read with "stream did not contain valid UTF-8". This is a loud error rather than the silent mangling it replaced.
-- **No CI** ([#32](https://github.com/PeteRichardson/greep/issues/32)). The test suite is not run automatically on push.
 
 <!-- 🖊 TODO: Review this list — it was assembled from open issues and verified by
      running the binary, but you may want to cut items you consider out of scope
