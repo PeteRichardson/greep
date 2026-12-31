@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 
 pub const MMAP_THRESHOLD_BYTES: u64 = 1 << 30;
@@ -30,6 +30,15 @@ impl Loaded {
 }
 
 pub fn load(path: &Path) -> std::io::Result<Loaded> {
+    // `/dev/stdin` is the sentinel `resolve` uses for default input. It names a
+    // real file on Unix, but not on Windows; read the stream directly so the
+    // same command-line contract works on both without changing the label shown
+    // in match output. A pipe is never a candidate for mmap in either case.
+    if path == Path::new("/dev/stdin") {
+        let mut buf = Vec::new();
+        io::stdin().read_to_end(&mut buf)?;
+        return Ok(Loaded::Owned(buf));
+    }
     load_with_threshold(path, MMAP_THRESHOLD_BYTES)
 }
 
@@ -125,6 +134,7 @@ mod tests {
         assert_eq!(MMAP_THRESHOLD_BYTES, 1_073_741_824);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_character_device_is_read_not_mapped() {
         // Character devices are the family /dev/stdin belongs to, so this is the

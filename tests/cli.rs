@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 fn greep() -> Command {
@@ -93,14 +93,19 @@ fn dedupe_fixture() -> TempDir {
 #[test]
 fn positional_duplicates_produce_one_result() {
     let dir = dedupe_fixture();
-    for args in [["dt", "dt/a.txt"], ["dt/a.txt", "dt/a.txt"]] {
+    for (args, shown) in [
+        // The directory walk constructs this path by joining its components.
+        (vec!["dt", "dt/a.txt"], Path::new("dt").join("a.txt")),
+        // A directly named file keeps the spelling supplied by the caller.
+        (vec!["dt/a.txt", "dt/a.txt"], PathBuf::from("dt/a.txt")),
+    ] {
         greep()
             .current_dir(dir.path())
             .arg("needle")
             .args(args)
             .assert()
             .code(0)
-            .stdout("dt/a.txt:1 needle here\n");
+            .stdout(format!("{}:1 needle here\n", shown.display()));
     }
 }
 
@@ -111,8 +116,8 @@ fn positional_duplicates_produce_one_result() {
 fn filelist_entries_naming_one_file_produce_one_result() {
     let dir = dedupe_fixture();
     for (manifest, shown) in [
-        ("dt\ndt/a.txt\n", "dt/a.txt"),
-        ("./dt/a.txt\ndt/a.txt\n", "./dt/a.txt"),
+        ("dt\ndt/a.txt\n", Path::new("dt").join("a.txt")),
+        ("./dt/a.txt\ndt/a.txt\n", PathBuf::from("./dt/a.txt")),
     ] {
         fs::write(dir.path().join("list"), manifest).unwrap();
         greep()
@@ -120,7 +125,7 @@ fn filelist_entries_naming_one_file_produce_one_result() {
             .args(["-f", "list", "needle"])
             .assert()
             .code(0)
-            .stdout(format!("{shown}:1 needle here\n"));
+            .stdout(format!("{}:1 needle here\n", shown.display()));
     }
 }
 
