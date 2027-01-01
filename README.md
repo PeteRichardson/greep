@@ -6,20 +6,15 @@
 
 It is deliberately not a grep replacement. There are no regular expressions, no case-insensitive matching, and **at most one match is reported per line**. If you want grep, use grep; if you want to see how different substring-search algorithms behave on real inputs, that's what this is for.
 
-<!-- 🖊 TODO: Set project status — delete the others:
-> **Status:** Active development — APIs and CLI flags may change between minor versions.
-> **Status:** Stable — breaking changes only on major versions.
 > **Status:** Experimental / proof-of-concept — use at your own risk.
-> **Status:** Maintenance mode — no new features; bug fixes only.
--->
 
 <p align="center">
+  <a href="https://github.com/PeteRichardson/greep/actions/workflows/ci.yml"><img src="https://github.com/PeteRichardson/greep/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI (Linux and Windows)"></a>
+  <a href="https://github.com/PeteRichardson/greep/actions/workflows/macos.yml"><img src="https://github.com/PeteRichardson/greep/actions/workflows/macos.yml/badge.svg?branch=main" alt="macOS tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/PeteRichardson/greep" alt="License: MIT"></a>
 </p>
 
-<!-- 🖊 TODO: The license badge is the only one backed by anything today. A CI
-     badge is possible now that .github/workflows/ci.yml exists, and a release
-     badge once there is a published release. -->
+<!-- 🖊 TODO: Add a release badge once there is a published release. -->
 
 ---
 
@@ -49,6 +44,7 @@ It is deliberately not a grep replacement. There are no regular expressions, no 
 - **Binary files don't corrupt your terminal** — a file with a NUL byte in its first 8 KiB reports `Binary file X matches` instead of writing raw bytes to stdout, as grep does.
 - **grep-compatible exit status** — `0` matched, `1` no match, `2` error, so `greep ... && ...` works the way you'd expect.
 - **Batch input** — `-f FILELIST` reads paths from a file, one per line.
+- **Linux, macOS and Windows** — the test suite runs on all three in CI.
 
 ---
 
@@ -59,8 +55,7 @@ It is deliberately not a grep replacement. There are no regular expressions, no 
 Rust **1.85 or later** is required. This is declared as `rust-version` in
 `Cargo.toml`, so Cargo enforces it rather than leaving you to discover it at a
 compile error. The floor comes from the dependency tree — `clap` and
-`assert_cmd` both require 1.85 — not from greep's own source, which needs
-nothing newer than 1.65.
+`assert_cmd` both require 1.85 — not from greep's own source.
 
 No system libraries are needed. `clap`, `memmap2`, and `thiserror` are pulled in by Cargo.
 
@@ -209,7 +204,8 @@ printf 'from stdin needle\n' | greep needle
 /dev/stdin:1 from stdin needle
 ```
 
-With no file arguments, `greep` reads `/dev/stdin`.
+With no file arguments, `greep` reads `/dev/stdin`. The name is the same on
+Windows, where greep reads the standard input stream instead of opening a file.
 
 ### Compare algorithm performance
 
@@ -243,15 +239,22 @@ The `#TIMING_SUMMARY` fields:
 | `wall_us` | Elapsed run time in microseconds, measured from after argument parsing. |
 
 Both throughput figures use MB = 10⁶ bytes, and both are `0.0` when the run was
-too short to measure. **The two differ by roughly the parallelism factor** —
-`algo_mbps` is the one to quote when comparing `bf` against `bmh`, and
-`wall_mbps` is the one that answers "how fast was my search".
+too short to measure. `algo_mbps` is the one to quote when comparing `bf` against
+`bmh`, and `wall_mbps` is the one that answers "how fast was my search". On a
+large run, parallelism can make `wall_mbps` the higher of the two. On a small
+one, such as the run below, file loading and thread start-up make it the lower.
 
-On a real workload the difference between the algorithms is visible directly:
+Searching greep's own source for `the` shows the difference between the
+algorithms:
+
+```sh
+greep -t -a bf  the src/*.rs src/search/*.rs > /dev/null
+greep -t -a bmh the src/*.rs src/search/*.rs > /dev/null
+```
 
 ```
-#TIMING_SUMMARY algorithm=bf  files=8 errors=0 matched=8 matches=122 bytes=43414 min=11 avg=27 max=64 algo_mbps=199.1 wall_mbps=188.8 wall_us=230
-#TIMING_SUMMARY algorithm=bmh files=8 errors=0 matched=8 matches=122 bytes=43414 min=8  avg=20 max=47 algo_mbps=264.7 wall_mbps=229.7 wall_us=189
+#TIMING_SUMMARY algorithm=bf files=8 errors=0 matched=8 matches=252 bytes=78044 min=3 avg=28 max=95 algo_mbps=345.3 wall_mbps=117.9 wall_us=662
+#TIMING_SUMMARY algorithm=bmh files=8 errors=0 matched=8 matches=252 bytes=78044 min=2 avg=21 max=58 algo_mbps=464.5 wall_mbps=118.2 wall_us=660
 ```
 
 Matches go to stdout; every `#`-prefixed line goes to stderr. Redirect one away
@@ -350,8 +353,11 @@ flowchart TD
     A["main.rs — orchestration, output, exit status"] --> B["options.rs — clap Args, resolve()"]
     B --> C["filelist.rs — read_filelist, walk"]
     A --> C
+    A --> H["pool.rs — run_ordered()"]
     A --> D["loader.rs — read vs mmap"]
     A --> E["search/mod.rs — SearchAlgorithm trait + registry"]
+    B --> D
+    B --> E
     E --> F["brute_force.rs — Bf"]
     E --> G["horspool.rs — Bmh"]
 ```
@@ -383,6 +389,9 @@ These are current, verified behaviors rather than hypotheticals. Each links to i
 - **An empty search string is an error, not a wildcard.** `grep ""` matches every line; `greep ""` exits `2` with `error: search string must not be empty`. Rejecting it was chosen over silently matching nothing, which is what it used to do.
 - **Binary detection has a bounded window and no override.** Only the first 8 KiB of a file is inspected for a NUL byte, so a file that turns binary later is treated as text. There is also no `grep -a`/`--text` equivalent to force a binary file to print its matching lines.
 - **A search string containing a newline never matches.** Search is line-scoped and no line contains a newline, so both algorithms agree on this and exit `1`.
+- **Text is assumed to be UTF-8.** The search string must be valid UTF-8; anything else is rejected with exit `2`. A matching line that is not valid UTF-8 is still found, but each invalid byte sequence is printed as `�`, so the output is not byte-for-byte the input.
+- **`-` does not mean stdin.** `greep needle -` looks for a file named `-`. Omit the file arguments to read stdin.
+- **On Windows, redirected stdin has two differences.** It is always read into memory, even at 1 GiB or more, and a stdin that cannot be read is treated as empty input (exit `1`) instead of an error.
 - **Symlinks and special files inside a directory are skipped silently** ([#24](https://github.com/PeteRichardson/greep/issues/24)). This matches `grep -r`'s default. Special files are sockets, FIFOs and device nodes. Note the asymmetry: a symlink passed *explicitly* as an argument **is** followed — only the directory walk skips them.
 - **A `-f` manifest must be valid UTF-8** ([#39](https://github.com/PeteRichardson/greep/issues/39)). Paths given as arguments or found by the directory walk keep their exact bytes, so non-UTF-8 filenames work. A manifest is read line-by-line as text, so a non-UTF-8 path *inside* one fails the whole read with "stream did not contain valid UTF-8". This is a loud error rather than the silent mangling it replaced.
 
@@ -404,6 +413,10 @@ cargo test                          # unit + integration tests
 cargo clippy --all-targets          # lints
 cargo fmt --check                   # formatting
 ```
+
+CI runs these on Linux and Windows for every pull request. The default clippy
+lints must pass; the `pedantic` ones are advisory. The macOS tests run after a
+merge to `main`, because hosted macOS runners are often unavailable.
 
 Please open an issue before starting significant work. Findings from repository
 audits are tracked as GitHub issues with `severity:`, `effort:`, and `category:`
