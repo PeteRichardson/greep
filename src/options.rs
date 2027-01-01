@@ -116,7 +116,16 @@ pub fn resolve(args: Args) -> Result<ResolvedArgs, AppError> {
         let list = read_filelist(&path).map_err(|e| AppError::FilelistOpen(path.clone(), e))?;
         (list.paths, Some((path, list.comments)))
     } else if !args.files.is_empty() {
-        (args.files, None)
+        // `-` means stdin only here. A manifest lists file names, so a `-` line
+        // in one is a file.
+        let paths = args.files.into_iter().map(|path| {
+            if path.as_os_str() == "-" {
+                PathBuf::from(STDIN_PATH)
+            } else {
+                path
+            }
+        });
+        (paths.collect(), None)
     } else {
         (vec![PathBuf::from(STDIN_PATH)], None)
     };
