@@ -754,6 +754,65 @@ fn no_file_arguments_reads_stdin() {
 }
 
 #[test]
+fn stdin_can_be_named_among_other_files() {
+    // Runs on Windows too, where neither name is a file that could be opened.
+    let dir = fixture();
+    let file = dir.path().join("a.txt");
+    fs::write(&file, "needle in file\n").unwrap();
+
+    for name in ["-", "/dev/stdin"] {
+        greep()
+            .args(["needle", file.to_str().unwrap(), name])
+            .write_stdin("needle in stdin\n")
+            .assert()
+            .code(0)
+            .stdout(format!(
+                "{}:1 needle in file\n/dev/stdin:1 needle in stdin\n",
+                file.display()
+            ));
+    }
+}
+
+#[test]
+fn stdin_named_twice_is_searched_once() {
+    greep()
+        .args(["needle", "-", "/dev/stdin", "-"])
+        .write_stdin("needle here\n")
+        .assert()
+        .code(0)
+        .stdout("/dev/stdin:1 needle here\n");
+}
+
+#[test]
+fn a_file_named_dash_is_reachable_with_a_directory_prefix() {
+    let dir = fixture();
+    fs::write(dir.path().join("-"), "needle in file\n").unwrap();
+
+    greep()
+        .current_dir(dir.path())
+        .args(["needle", "./-"])
+        .write_stdin("needle in stdin\n")
+        .assert()
+        .code(0)
+        .stdout("./-:1 needle in file\n");
+}
+
+#[test]
+fn dash_in_a_manifest_is_a_file_name() {
+    let dir = fixture();
+    fs::write(dir.path().join("-"), "needle in file\n").unwrap();
+    fs::write(dir.path().join("list.txt"), "-\n").unwrap();
+
+    greep()
+        .current_dir(dir.path())
+        .args(["-f", "list.txt", "needle"])
+        .write_stdin("needle in stdin\n")
+        .assert()
+        .code(0)
+        .stdout("-:1 needle in file\n");
+}
+
+#[test]
 fn stdin_with_no_match_exits_1() {
     greep()
         .arg("absent")

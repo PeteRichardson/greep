@@ -4,8 +4,9 @@ use std::path::Path;
 
 pub const MMAP_THRESHOLD_BYTES: u64 = 1 << 30;
 
-/// The path that stands for standard input. `resolve` uses it when no files are
-/// given, `load` recognizes it, and it is the label shown in match output.
+/// The path that stands for standard input. `resolve` uses it for `-` and
+/// when no files are given, `load` recognizes it, and it is the label shown in
+/// match output.
 pub const STDIN_PATH: &str = "/dev/stdin";
 
 /// How much of a file is inspected when deciding whether it is binary. Bounded

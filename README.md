@@ -119,7 +119,7 @@ Usage: greep [OPTIONS] [STRING] [FILES]...
 | Argument | Description |
 |----------|-------------|
 | `STRING` | The literal string to search for. Required unless `-l` is given, and must not be empty. |
-| `FILES...` | Files or directories to search. Directories are walked recursively. Defaults to `/dev/stdin` when omitted. |
+| `FILES...` | Files or directories to search. Directories are walked recursively. `-` is stdin. Defaults to stdin when omitted. |
 
 ### Options
 
@@ -206,6 +206,21 @@ printf 'from stdin needle\n' | greep needle
 
 With no file arguments, `greep` reads `/dev/stdin`. The name is the same on
 Windows, where greep reads the standard input stream instead of opening a file.
+
+To search stdin together with files, name it as `-`:
+
+```sh
+printf 'from stdin needle\n' | greep needle notes.txt -
+```
+
+```
+notes.txt:1 A needle in a haystack
+notes.txt:3 needle needle needle
+/dev/stdin:1 from stdin needle
+```
+
+To search a file whose name really is `-`, write it as `./-`. In a `-f`
+manifest, a `-` line is always a file name.
 
 ### Compare algorithm performance
 
@@ -390,7 +405,6 @@ These are current, verified behaviors rather than hypotheticals. Each links to i
 - **Binary detection has a bounded window and no override.** Only the first 8 KiB of a file is inspected for a NUL byte, so a file that turns binary later is treated as text. There is also no `grep -a`/`--text` equivalent to force a binary file to print its matching lines.
 - **A search string containing a newline never matches.** Search is line-scoped and no line contains a newline, so both algorithms agree on this and exit `1`.
 - **Text is assumed to be UTF-8.** The search string must be valid UTF-8; anything else is rejected with exit `2`. A matching line that is not valid UTF-8 is still found, but each invalid byte sequence is printed as `�`, so the output is not byte-for-byte the input.
-- **`-` does not mean stdin.** `greep needle -` looks for a file named `-`. Omit the file arguments to read stdin.
 - **On Windows, redirected stdin has two differences.** It is always read into memory, even at 1 GiB or more, and a stdin that cannot be read is treated as empty input (exit `1`) instead of an error.
 - **Symlinks and special files inside a directory are skipped silently** ([#24](https://github.com/PeteRichardson/greep/issues/24)). This matches `grep -r`'s default. Special files are sockets, FIFOs and device nodes. Note the asymmetry: a symlink passed *explicitly* as an argument **is** followed — only the directory walk skips them.
 - **A `-f` manifest must be valid UTF-8** ([#39](https://github.com/PeteRichardson/greep/issues/39)). Paths given as arguments or found by the directory walk keep their exact bytes, so non-UTF-8 filenames work. A manifest is read line-by-line as text, so a non-UTF-8 path *inside* one fails the whole read with "stream did not contain valid UTF-8". This is a loud error rather than the silent mangling it replaced.
