@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use clap::Parser;
 
 use crate::filelist::{read_filelist, Comment};
+use crate::loader::STDIN_PATH;
 use crate::search::{find_algorithm, list_algorithms, SearchAlgorithm};
 
 /// Appended to `--help`. The directory walk's skipping rules cannot be inferred
@@ -117,7 +118,7 @@ pub fn resolve(args: Args) -> Result<ResolvedArgs, AppError> {
     } else if !args.files.is_empty() {
         (args.files, None)
     } else {
-        (vec![PathBuf::from("/dev/stdin")], None)
+        (vec![PathBuf::from(STDIN_PATH)], None)
     };
 
     Ok(ResolvedArgs {

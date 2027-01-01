@@ -4,6 +4,10 @@ use std::path::Path;
 
 pub const MMAP_THRESHOLD_BYTES: u64 = 1 << 30;
 
+/// The path that stands for standard input. `resolve` uses it when no files are
+/// given, `load` recognizes it, and it is the label shown in match output.
+pub const STDIN_PATH: &str = "/dev/stdin";
+
 /// How much of a file is inspected when deciding whether it is binary. Bounded
 /// so the check stays O(1) regardless of file size — a NUL past this point is
 /// not detected, which is the same trade `grep` makes with its first read buffer.
@@ -30,11 +34,11 @@ impl Loaded {
 }
 
 pub fn load(path: &Path) -> std::io::Result<Loaded> {
-    // `/dev/stdin` is the sentinel `resolve` uses for default input. Windows has
-    // no such file, so read the stream directly there. Unix must open it like any
-    // other path: with `greep word < big.log` it is a regular file, which can be
-    // memory-mapped, and opening it reports errors that `io::stdin()` hides.
-    if cfg!(windows) && path == Path::new("/dev/stdin") {
+    // Windows has no `/dev/stdin` file, so read the stream directly there. Unix
+    // must open it like any other path: with `greep word < big.log` it is a
+    // regular file, which can be memory-mapped, and opening it reports errors
+    // that `io::stdin()` hides.
+    if cfg!(windows) && path == Path::new(STDIN_PATH) {
         let mut buf = Vec::new();
         io::stdin().read_to_end(&mut buf)?;
         return Ok(Loaded::Owned(buf));
@@ -128,8 +132,8 @@ mod tests {
 
     #[test]
     fn load_delegates_with_the_one_gibibyte_threshold() {
-        // `load` is a one-liner over `load_with_threshold`, so the only thing it
-        // can get wrong is the constant it passes.
+        // Apart from stdin on Windows, `load` only calls `load_with_threshold`,
+        // so the only thing it can get wrong there is the constant it passes.
         assert_eq!(MMAP_THRESHOLD_BYTES, 1 << 30);
         assert_eq!(MMAP_THRESHOLD_BYTES, 1_073_741_824);
     }
