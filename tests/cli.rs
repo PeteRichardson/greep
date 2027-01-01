@@ -779,6 +779,28 @@ fn stdin_is_read_not_mmapped() {
         .stdout("/dev/stdin:5001 needle here\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn stdin_on_unix_is_opened_by_path() {
+    // Opening /dev/stdin by path is what lets a large redirected file be
+    // memory-mapped. That needs 1 GiB to observe, so this looks at a cheaper
+    // difference: on a write-only fd, `io::stdin()` hides the error and reports
+    // empty input, a plain "no match" (1). Opening the path never does: macOS
+    // refuses it (2), and Linux reopens the file for reading and matches (0).
+    let dir = fixture();
+    let path = dir.path().join("input.txt");
+    fs::write(&path, "needle here\n").unwrap();
+    let write_only = fs::OpenOptions::new().write(true).open(&path).unwrap();
+
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("greep"))
+        .arg("needle")
+        .stdin(write_only)
+        .output()
+        .unwrap();
+
+    assert_ne!(output.status.code(), Some(1), "{output:?}");
+}
+
 // ---------------------------------------------------------------------------
 // -v and per-file #TIMING output (#29)
 // ---------------------------------------------------------------------------

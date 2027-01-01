@@ -30,11 +30,11 @@ impl Loaded {
 }
 
 pub fn load(path: &Path) -> std::io::Result<Loaded> {
-    // `/dev/stdin` is the sentinel `resolve` uses for default input. It names a
-    // real file on Unix, but not on Windows; read the stream directly so the
-    // same command-line contract works on both without changing the label shown
-    // in match output. A pipe is never a candidate for mmap in either case.
-    if path == Path::new("/dev/stdin") {
+    // `/dev/stdin` is the sentinel `resolve` uses for default input. Windows has
+    // no such file, so read the stream directly there. Unix must open it like any
+    // other path: with `greep word < big.log` it is a regular file, which can be
+    // memory-mapped, and opening it reports errors that `io::stdin()` hides.
+    if cfg!(windows) && path == Path::new("/dev/stdin") {
         let mut buf = Vec::new();
         io::stdin().read_to_end(&mut buf)?;
         return Ok(Loaded::Owned(buf));
