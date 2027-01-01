@@ -1,0 +1,34 @@
+name: macOS
+
+# Not run on pull requests: hosted macOS runners are often unavailable, and
+# GitHub cancels a job that gets none after about 15 minutes. To test a branch
+# before merging, run `gh workflow run macos.yml --ref <branch>`.
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, as another try if no runner was available after a push.
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (macos-latest)
+    runs-on: macos-latest
+    # Limits a hung test, not the wait for a runner.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --locked
